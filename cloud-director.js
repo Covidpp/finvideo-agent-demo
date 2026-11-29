@@ -94,6 +94,21 @@ sentences:[{id,role,text,terms,translates,numbers,meaning_for}],shots:[{id,sente
     return JSON.parse(text.slice(start, end + 1));
   }
 
+  async function speak(text, voice) {
+    const response = await fetch(API + '/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, voice: voice || 'Ethan' }),
+    });
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error('配音接口 HTTP ' + response.status + '：' + detail.slice(0, 350));
+    }
+    const audio = await response.blob();
+    if (audio.size < 100) throw new Error('配音接口返回了空音频');
+    return audio;
+  }
+
   async function check(doc) {
     const response = await fetch(API + '/api/check-script', {
       method: 'POST',
@@ -216,7 +231,7 @@ sentences:[{id,role,text,terms,translates,numbers,meaning_for}],shots:[{id,sente
   }
 
   window.CloudDirector = {
-    health, generate, check, setModel,
+    health, generate, check, speak, setModel,
     models: () => availableModels.slice(),
     getModel: () => selectedModel,
     label: id => LABELS[id] || id,
