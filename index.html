@@ -146,6 +146,9 @@ box-shadow:0 3px 8px rgba(0,0,0,.15),0 3px 1px rgba(0,0,0,.06);transition:transf
 .model-row select{height:30px;max-width:210px;border:.5px solid var(--separator);border-radius:8px;background:var(--field-bg);color:var(--text-primary);padding:0 var(--space-2);font:500 12px/1.2 var(--font-stack,inherit);outline:none}
 .model-row select:focus-visible{outline:3px solid var(--tint-primary);outline-offset:1px}
 .model-row select:disabled{opacity:.5}
+.voice-row select{max-width:150px}
+.voice-row .btn{flex:none}
+#voiceStatus{margin-left:auto;white-space:nowrap;font-size:11px}
 .news-view{display:none;flex:1;min-height:0;flex-direction:column;background:var(--bg-surface)}
 .news-view.open{display:flex}
 .assistant.news-mode .control-dock,.assistant.news-mode .ap-body,.assistant.news-mode .ap-foot{display:none}
@@ -341,6 +344,15 @@ opacity:0;transform:translate(-50%,-46%) scale(1.06);pointer-events:none;transit
           <select id="modelSelect" aria-label="选择百炼模型"></select>
           <span class="t-footnote dim">额度独立，可随时切换</span>
         </div>
+        <div class="model-row voice-row">
+          <span class="t-footnote dim">配音</span>
+          <select id="voiceSelect" aria-label="选择配音音色">
+            <option value="Ethan">Ethan · 阳光男声</option>
+            <option value="Cherry">Cherry · 自然女声</option>
+          </select>
+          <button class="btn sm gray" id="voiceBtn">生成配音</button>
+          <span class="t-footnote dim" id="voiceStatus" role="status">确认脚本后生成</span>
+        </div>
         <div class="timeline">
           <div class="tl-body" id="tl">
             <div class="tl-track" id="shotTrack" aria-label="镜头轨"></div>
@@ -437,7 +449,6 @@ const CLIPS = {port:'media/port.mp4', office:'media/office.mp4'};
 const FOOT = {port:'港口眺望 · AI 连贯片段', office:'外贸办公室 · AI 连贯片段', ship:'集装箱船 · 程序化兜底', crane:'港口吊桥 · 程序化兜底',
   city:'城市夜景 · 程序化兜底', dawn:'城市晨光 · 程序化兜底', space:'太空视角 · 程序化兜底'};
 const PAL = {clear:['原色','rgba(0,0,0,0)'], warm:['暖色','rgba(96,48,10,.16)'], indigo:['冷色','rgba(10,15,30,.22)']};
-const VOICES = ['云希 · 男声', '晓晓 · 女声'];
 const BGMS = ['fall · 紧张', 'rise · 明亮', 'classic · 沉稳', 'tech · 未来感'];
 const BASE = {
   title: '上海航交所：本周主要航线运价下跌', source: '国际金融报 · 2026-11-25',
@@ -468,13 +479,72 @@ let docId = DOCS.e ? 'e' : 'a', doc = clone(DOCS[docId]); layout(doc);
 const undoStack = [];
 const show = {caps:true, cards:true};
 let T = 0, playing = true, busy = false, confirmed = false, opened = window.innerWidth >= 1024, alertOpen = false, lastFocus = null;
+let audioCtx = null, voiceCurrent = null, voiceBuffers = {}, voiceAudioKey = '', voiceBusy = false, voiceRevision = 0, voiceLastError = false;
+const voiceSelect = $('#voiceSelect'), voiceBtn = $('#voiceBtn'), voiceStatus = $('#voiceStatus');
 const sel = {element:null, sentence:null};
 let hl = null, lastCard = null, lastBars = [];
 const total = () => doc.sentences[doc.sentences.length-1].end;
 const shotAt = t => doc.shots.find(s => t < s.end) || doc.shots[doc.shots.length-1];
 const senAt = t => doc.sentences.find(s => t < s.end) || doc.sentences[doc.sentences.length-1];
 const senIdx = id => doc.sentences.findIndex(s => s.id === id) + 1;
-function seekTo(t){ T = clamp(t, 0, total() - .01); }
+function seekTo(t){ stopVoice(); T = clamp(t, 0, total() - .01); }
+function voiceSignature(){ return voiceSelect.value + '|' + doc.sentences.map(s => s.id + ':' + s.text).join('|'); }
+function voiceReady(){ return voiceAudioKey === voiceSignature() && doc.sentences.every(s => voiceBuffers[s.id]); }
+function stopVoice(){ if (!voiceCurrent) return; const current = voiceCurrent; voiceCurrent = null; try { current.source.stop(); } catch(e) {} try { current.source.disconnect(); } catch(e) {} }
+async function ensureAudio(){ const AC = window.AudioContext || window.webkitAudioContext; if (!AC) throw new Error('当前浏览器不支持音频播放'); if (!audioCtx) audioCtx = new AC(); if (audioCtx.state === 'suspended') await audioCtx.resume(); }
+function syncVoice(){
+  if (!audioCtx || !voiceReady()) return;
+  if (!playing || voiceBusy || document.hidden){ stopVoice(); return; }
+  const sen = senAt(T), buffer = voiceBuffers[sen.id];
+  if (voiceCurrent && voiceCurrent.id === sen.id) return;
+  const offset = T - sen.start;
+  if (offset >= buffer.duration - .03) return;
+  stopVoice();
+  const source = audioCtx.createBufferSource(); source.buffer = buffer; source.connect(audioCtx.destination);
+  voiceCurrent = {id:sen.id, source};
+  source.onended = () => { if (voiceCurrent && voiceCurrent.source === source) voiceCurrent = null; };
+  source.start(0, Math.max(0, offset));
+}
+function updateVoiceControls(){
+  voiceSelect.disabled = busy || voiceBusy; voiceBtn.disabled = busy || voiceBusy || !confirmed;
+  voiceBtn.textContent = voiceBusy ? '生成中…' : voiceReady() ? '重新配音' : '生成配音';
+  if (!voiceBusy) voiceStatus.textContent = voiceReady() ? '已同步 · '+doc.sentences.length+' 句' : voiceLastError ? '失败，可重试' : confirmed ? '待生成' : '确认脚本后生成';
+}
+function invalidateVoice(){ voiceRevision++; stopVoice(); voiceBuffers = {}; voiceAudioKey = ''; voiceLastError = false; updateVoiceControls(); }
+function setPlaying(value){ playing = value; if (!playing) stopVoice(); else if (audioCtx) audioCtx.resume().catch(() => {}); playIcon(); }
+async function generateVoice(){
+  if (voiceBusy || busy) return false;
+  if (!confirmed){ toast('请先确认脚本，再生成配音'); return false; }
+  const signature = voiceSignature(), revision = ++voiceRevision, selectedVoice = voiceSelect.value, wasPlaying = playing;
+  voiceBusy = true; busy = true; voiceLastError = false; voiceBuffers = {}; voiceAudioKey = ''; setPlaying(false); setStatus('准备生成配音…', 'busy'); updateVoiceControls();
+  try {
+    await ensureAudio();
+    const decoded = [];
+    for (let i = 0; i < doc.sentences.length; i++){
+      const sen = doc.sentences[i];
+      voiceStatus.textContent = '合成 '+(i+1)+'/'+doc.sentences.length+' 句';
+      setStatus('配音师 · 合成 '+(i+1)+'/'+doc.sentences.length+' 句', 'busy');
+      const blob = await CloudDirector.speak(sen.text, selectedVoice);
+      const bytes = await blob.arrayBuffer();
+      const buffer = await audioCtx.decodeAudioData(bytes);
+      if (!buffer.duration || buffer.duration > 120) throw new Error('第 '+(i+1)+' 句音频时长异常');
+      decoded.push({id:sen.id, buffer});
+      if (revision !== voiceRevision || signature !== voiceSignature()) throw new Error('稿件或音色已变化，请重新生成');
+    }
+    for (const sen of doc.sentences){ const item = decoded.find(x => x.id === sen.id); sen.dur = item.buffer.duration + .24; }
+    layout(doc); voiceBuffers = Object.fromEntries(decoded.map(x => [x.id, x.buffer])); voiceAudioKey = signature;
+    seekTo(0); renderTimeline(); refreshCard(); $('#projMeta').textContent = doc.source+' · '+doc.shots.length+' 镜 · '+fmt(total());
+    setPlaying(wasPlaying); toast('配音完成，时间轴已按真实音频同步');
+    addMsg('ai', '配音完成：'+decoded.length+' 句已全部合成，镜头与字幕按真实音频时长重新对齐。现在播放、暂停或拖动都会音画同步。');
+    return true;
+  } catch (error) {
+    if (revision === voiceRevision){ voiceLastError = true; voiceBuffers = {}; voiceAudioKey = ''; addMsg('ai', '配音没有完成：'+error.message+'。当前画面已保留，可以点击“生成配音”重试。'); toast('配音失败，当前画面未改变'); }
+    return false;
+  } finally { voiceBusy = false; finish(); updateVoiceControls(); playIcon(); }
+}
+voiceBtn.onclick = generateVoice;
+voiceSelect.onchange = () => { invalidateVoice(); if (confirmed) generateVoice(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopVoice(); });
 function pushOp(summary, run){ const before = clone(doc); run(doc); layout(doc); const e = {summary, before}; undoStack.push(e); renderTimeline(); refreshCard(); return e; }
 /* ---------- 画布：场景几何（确定性）与程序化兜底画面 ---------- */
 const cv = $('#cv'), c2 = cv.getContext('2d'), wrapEl = $('#stageWrap');
@@ -740,9 +810,9 @@ function updateHud(){ const cur = shotAt(T), sen = senAt(T), key = cur.id+'|'+se
   if (ckEl) ckEl.querySelectorAll('.row').forEach(li => { li.classList.toggle('on', li.dataset.s === sen.id); li.classList.toggle('sel', li.dataset.s === sel.sentence); }); }
 let lastNow = performance.now();
 function frame(now){ tick++; const dt = Math.min((now-lastNow)/1000, .1); lastNow = now; if (playing && !document.hidden){ T += dt; if (T >= total()) T = 0; }
-  syncVideo(); render(T, now/1000); ph.style.transform = 'translateX('+(T/total()*tl.clientWidth).toFixed(1)+'px)'; updateHud(); requestAnimationFrame(frame); }
+  syncVideo(); syncVoice(); render(T, now/1000); ph.style.transform = 'translateX('+(T/total()*tl.clientWidth).toFixed(1)+'px)'; updateHud(); requestAnimationFrame(frame); }
 function playIcon(){ $('#playBtn').innerHTML = playing ? '<svg class="ic" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>' : '<svg class="ic" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></svg>'; }
-$('#playBtn').onclick = () => { playing = !playing; playIcon(); };
+$('#playBtn').onclick = () => setPlaying(!playing);
 $('#swCaps').onchange = e => { show.caps = e.target.checked; };
 $('#swCards').onchange = e => { show.cards = e.target.checked; };
 /* ---------- 外观切换（浅色优先）与导出确认框 ---------- */
@@ -758,7 +828,7 @@ $('#exportBtn').onclick = askExport;
 const panel = $('#panel'), fab = $('#fab'), pill = $('#fabPill'), thread = $('#thread'), input = $('#input'), sendBtn = $('#sendBtn'), statusEl = $('#asStatus');
 panel.classList.toggle('open', opened); fab.classList.toggle('hidden', opened);
 function setStatus(text, cls){ if (text === undefined){ text = busy ? '正在修改…' : confirmed ? '随时说，画面跟着改' : '脚本待你确认'; cls = busy ? 'busy' : ''; }
-  statusEl.textContent = text; statusEl.className = cls || ''; fab.classList.toggle('has-badge', !confirmed); $('#modelSelect').disabled = busy; }
+  statusEl.textContent = text; statusEl.className = cls || ''; fab.classList.toggle('has-badge', !confirmed); $('#modelSelect').disabled = busy; updateVoiceControls(); }
 function openPanel(){ opened = true; panel.classList.add('open'); fab.classList.add('hidden'); hidePill(); setStatus(); setTimeout(() => { if (!newsMode) input.focus(); }, 360); }
 function closePanel(){ opened = false; panel.classList.remove('open'); fab.classList.remove('hidden'); fab.focus(); }
 fab.onclick = openPanel; $('#minBtn').onclick = closePanel;
@@ -864,19 +934,19 @@ function addOps(){ if (!lastOps.length) return; const box = document.createEleme
     el.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span></span><button class="undo">撤销</button>'; el.children[1].textContent = op.summary;
     el.children[2].onclick = () => undo(op); box.appendChild(el); }
   lastOps.length = 0; thread.appendChild(box); scrollEnd(); }
-function undo(op){ const i = undoStack.indexOf(op); if (i < 0) return; doc = op.before; layout(doc); undoStack.splice(i);
+function undo(op){ const i = undoStack.indexOf(op); if (i < 0) return; if (/句|台词/.test(op.summary)) invalidateVoice(); doc = op.before; layout(doc); undoStack.splice(i);
   renderTimeline(); refreshCard(); lastHud = '';
   thread.querySelectorAll('.op').forEach(el => { if (el._op && !undoStack.includes(el._op)){ const b = el.querySelector('.undo'); b.textContent = '已撤销'; b.disabled = true; } });
   addMsg('ai', '已撤销：'+op.summary+'，画面已恢复。'); }
 function refreshCard(){ if (!ckEl) return; ckEl.querySelector('.group-h span').textContent = doc.sentences.length+' 句 · '+fmt(total());
   ckEl.querySelectorAll('.row').forEach(li => { const s = doc.sentences.find(x => x.id === li.dataset.s), x = li.querySelector('.x'); if (!x.querySelector('input')) x.textContent = s.text; li.querySelector('.t').textContent = fmt(s.start).slice(0,5); }); }
-function editLine(li){ const s = doc.sentences.find(x => x.id === li.dataset.s), x = li.querySelector('.x'); if (x.querySelector('input')) return;
+function editLine(li){ if (busy){ toast('请等待当前任务完成'); return; } const s = doc.sentences.find(x => x.id === li.dataset.s), x = li.querySelector('.x'); if (x.querySelector('input')) return;
   const inp = document.createElement('input'); inp.value = s.text; inp.setAttribute('aria-label','修改第 '+senIdx(s.id)+' 句台词'); x.textContent = ''; x.appendChild(inp); li.classList.add('editing'); inp.focus(); inp.select(); let done = false;
   const cancel = () => { if (done) return; done = true; li.classList.remove('editing'); refreshCard(); };
   inp.onkeydown = e => { if (e.key === 'Enter' && inp.value.trim() && inp.value.trim() !== s.text){ done = true; const n = senIdx(s.id), nt = inp.value.trim(), o = s.text.length;
-      pushOp('第 '+n+' 句 · 台词已改', d => { const t = d.sentences.find(y => y.id === s.id); t.text = nt; t.dur = Math.max(1.4, t.dur*nt.length/o); });
+      invalidateVoice(); pushOp('第 '+n+' 句 · 台词已改', d => { const t = d.sentences.find(y => y.id === s.id); t.text = nt; t.dur = Math.max(1.4, t.dur*nt.length/o); });
       seekTo(doc.sentences.find(y => y.id === s.id).start); li.classList.remove('editing'); refreshCard();
-      addMsg('ai', '第 '+n+' 句已更新，字幕立刻跟着变了；正式版里配音只重配这一句，后面的镜头自动顺延。'); }
+      addMsg('ai', '第 '+n+' 句已更新，字幕和时间轴已变化；旧配音已停用，点击“生成配音”会按新稿重新对齐。'); }
     else if (e.key === 'Enter' || e.key === 'Escape') cancel(); };
   inp.onblur = cancel; }
 function scriptCard(){ ckEl = document.createElement('div'); ckEl.className = 'group';
@@ -890,10 +960,10 @@ function scriptCard(){ ckEl = document.createElement('div'); ckEl.className = 'g
     ol.appendChild(li); }
   ckEl.querySelector('.gray').onclick = () => { closePanel(); showPill('脚本待确认，点小球继续', true, 6000); };
   ckEl.querySelector('.filled').onclick = confirmScript; refreshCard(); return ckEl; }
-async function confirmScript(){ if (confirmed) return; confirmed = true; ckEl.classList.add('done');
+async function confirmScript(){ if (confirmed || busy) return; confirmed = true; ckEl.classList.add('done');
   ckEl.querySelector('.group-h b').textContent = '脚本已确认';
   ckEl.querySelector('.group-a').innerHTML = '<span class="done-txt">脚本已确认</span>'; setStatus();
-  await typeMsg('脚本已确认，后面的配音、分镜、素材都按它来。现在你看到的画面是实时的——想改什么直接说，我会把你的话变成对时间线的修改。'); }
+  await generateVoice(); }
 /* ---------- 本地规则模拟的"制片人"：把一句话翻译成对时间线的编辑操作 ----------
    正式版里这一步由大模型输出同构的 JSON 操作（seek / highlight / shot.set_visual / style.set_* / script.replace …），其余代码不变。
    素材路由同正式版：素材库里有对应场景的连贯片段就用它；没有就转程序化兜底，并在回复里说明。 */
@@ -936,7 +1006,7 @@ function interpret(text){ const plan = {steps:[], ops:[], seek:null, hl:null, re
     if (has(/往下|低|下移|下面|底/)){ plan.ops.push({summary:'字幕位置下移', run: d => { d.style.captionBottom = clamp(d.style.captionBottom - 70, 120, 620); }}); notes.push('字幕往下挪了'); }
     else if (has(/往上|高|上移|上面/)){ plan.ops.push({summary:'字幕位置上移', run: d => { d.style.captionBottom = clamp(d.style.captionBottom + 70, 120, 620); }}); notes.push('字幕往上挪了'); } }
   if (has(/卡片/) && (big || small)){ plan.ops.push({summary:'数据卡 '+(up ? '放大' : '缩小'), run: d => { d.style.cardScale = clamp(+(d.style.cardScale + (up ? .12 : -.12)).toFixed(2), .8, 1.3); }}); notes.push('数据卡'+(up ? '放大' : '缩小')+'了'); }
-  if (has(/配音|音色|声音|主播/)){ plan.steps.push('配音师 · 只重配受影响的句子'); plan.ops.push({summary:'配音 → '+VOICES[(doc.style.voice+1)%2], run: d => { d.style.voice = (d.style.voice+1)%2; }}); notes.push('配音换成'+VOICES[(doc.style.voice+1)%2]); }
+  if (has(/配音|音色|声音|主播/)){ const next = voiceSelect.value === 'Ethan' ? 'Cherry' : 'Ethan'; plan.special = {type:'voice', voice:next}; plan.reply = '配音切换为'+voiceSelect.options[next === 'Ethan' ? 0 : 1].text+'，将按当前稿件重新合成并对齐时间轴。'; return plan; }
   if (has(/音乐|配乐|bgm/i)){ const n = (doc.style.bgm+1)%BGMS.length; plan.ops.push({summary:'配乐 → '+BGMS[n], run: d => { d.style.bgm = n; }}); notes.push('配乐换成「'+BGMS[n]+'」'); }
   if (has(/改短|短一?点|精简|啰嗦|简洁/) && sen){ const nt = shortenText(sen.text), n = senIdx(sen.id);
     if (nt !== sen.text){ plan.steps.push('编剧 · 精简第 '+n+' 句'); plan.ops.push({summary:'第 '+n+' 句 · '+sen.text.length+' 字 → '+nt.length+' 字', run: d => { const t = d.sentences.find(y => y.id === sen.id); t.dur = Math.max(1.4, t.dur*nt.length/sen.text.length); t.text = nt; }}); plan.seek = sen.start; notes.push('第 '+n+' 句从 '+sen.text.length+' 字精简到 '+nt.length+' 字'); } }
@@ -954,13 +1024,15 @@ async function handle(raw){ const text = raw.trim(); if (!text || busy) return; 
   const plan = interpret(text), sp = plan.special && plan.special.type;
   if (sp === 'undo'){ undo(undoStack[undoStack.length-1]); }
   else if (sp === 'export'){ finish(); askExport(); return; }
-  else if (sp === 'pause'){ playing = false; playIcon(); }
-  else if (sp === 'play'){ playing = true; playIcon(); }
+  else if (sp === 'voice'){ voiceSelect.value = plan.special.voice; invalidateVoice(); }
+  else if (sp === 'pause'){ setPlaying(false); }
+  else if (sp === 'play'){ setPlaying(true); }
   else { const w = addWork(plan.steps[0] || '理解意图');
     for (const s of plan.steps){ setWork(w, s); showPill(s, false); await sleep(380); }
     for (const o of plan.ops) lastOps.push(pushOp(o.summary, o.run));
+    if (plan.ops.some(o => /句|台词/.test(o.summary))) invalidateVoice();
     if (plan.seek !== null) seekTo(plan.seek); if (plan.hl) hl = plan.hl; removeWork(w); }
-  if (plan.reply) await typeMsg(plan.reply); addOps(); finish(); }
+  if (plan.reply) await typeMsg(plan.reply); addOps(); finish(); if (sp === 'voice' && confirmed) generateVoice(); }
 
 /* ---------- 输入 / 示例 / 启动 ---------- */
 const chipsEl = $('#chips');
@@ -969,7 +1041,7 @@ const CHIPSETS = {
   e: ['第 13 镜换成港口，色调暖一点', '图解放大一点', '这个数是什么来路？', '字幕往下挪一点', '第 7 句改短一点', '换成冷色调', '第 1 镜换成太空视角', '导出成片'] };
 function renderChips(){ chipsEl.innerHTML = ''; (CHIPSETS[docId] || CHIPSETS.a).forEach(c => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = c; b.onclick = () => handle(c); chipsEl.appendChild(b); }); }
 /* 切换示例稿：重排时间轴、重建脚本卡、回到开头（旧稿留着做对比） */
-function useDoc(id){ if (!DOCS[id] || busy) return false; if (id === 'cloud' && DG_STYLE !== 'sticker') loadDiagrams('sticker'); docId = id; doc = clone(DOCS[id]); layout(doc); undoStack.length = 0; lastOps.length = 0; confirmed = false; hl = null; sel.element = sel.sentence = null; seekTo(0);
+function useDoc(id){ if (!DOCS[id] || busy) return false; invalidateVoice(); if (id === 'cloud' && DG_STYLE !== 'sticker') loadDiagrams('sticker'); docId = id; doc = clone(DOCS[id]); layout(doc); undoStack.length = 0; lastOps.length = 0; confirmed = false; hl = null; sel.element = sel.sentence = null; seekTo(0);
   $('#projTitle').textContent = doc.title; $('#projMeta').textContent = doc.source+' · '+doc.shots.length+' 镜 · '+fmt(total());
   renderTimeline(); renderChips(); document.querySelectorAll('#docSeg button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.doc === id)));
   if (ckEl) ckEl.remove(); ckEl = null; thread.appendChild(scriptCard()); setStatus(); lastHud = ''; return true; }
@@ -989,7 +1061,7 @@ input.addEventListener('input', () => { input.style.height = 'auto'; input.style
 document.addEventListener('keydown', e => { const a = document.activeElement;
   if (alertOpen){ if (e.key === 'Escape'){ e.preventDefault(); closeAlert(); }
     if (e.key === 'Tab'){ const f = [$('#alertX'), $('#alertCancel'), $('#alertOk')], i = f.indexOf(a); e.preventDefault(); f[(i + (e.shiftKey ? 2 : 1)) % 3].focus(); } return; }
-  if (e.key === ' ' && a !== input && a.tagName !== 'INPUT' && a.tagName !== 'BUTTON'){ e.preventDefault(); playing = !playing; playIcon(); }
+  if (e.key === ' ' && a !== input && a.tagName !== 'INPUT' && a.tagName !== 'BUTTON'){ e.preventDefault(); setPlaying(!playing); }
   if (e.key === 'Escape' && opened) closePanel(); });
 $('#projTitle').textContent = doc.title;
 $('#projMeta').textContent = doc.source+' · '+doc.shots.length+' 镜 · '+fmt(total());
@@ -1021,8 +1093,8 @@ function perfParts(t, n){ const sh = shotAt(t), lt = t - sh.start, D = window.Di
   time('band', i => drawBand(bandOf(sh), PAGE.video.y, H - PAGE.video.y, lt + i/60, 5, 1));
   time('caps', i => drawCaptions(t + i/60, true));
   return out; }
-window.__studio = {state: () => ({doc, docId, ops: undoStack.length, opened, confirmed, T, busy, playing, theme: rootEl.dataset.theme, dg: DG_STATE, diagErr: DIAG_ERR, dgStyle: DG_STYLE,
-  vids: Object.keys(VIDS).map(k => ({k, rs: VIDS[k].readyState, t: +VIDS[k].currentTime.toFixed(2), paused: VIDS[k].paused, w: VIDS[k].videoWidth}))}), open: openPanel, send: handle, seek: seekTo, theme: setTheme, audit, useDoc, style: loadDiagrams, perf, perfParts, article: () => sourceArticle, news: () => newsCache};
+window.__studio = {state: () => ({doc, docId, ops: undoStack.length, opened, confirmed, T, busy, playing, theme: rootEl.dataset.theme, dg: DG_STATE, diagErr: DIAG_ERR, dgStyle: DG_STYLE, voiceReady: voiceReady(), voiceBusy, voiceCurrent: voiceCurrent && voiceCurrent.id, audioState: audioCtx && audioCtx.state,
+  vids: Object.keys(VIDS).map(k => ({k, rs: VIDS[k].readyState, t: +VIDS[k].currentTime.toFixed(2), paused: VIDS[k].paused, w: VIDS[k].videoWidth}))}), open: openPanel, send: handle, seek: seekTo, theme: setTheme, audit, useDoc, style: loadDiagrams, perf, perfParts, generateVoice, article: () => sourceArticle, news: () => newsCache};
 })();
 </script>
 </body>
