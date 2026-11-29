@@ -12,10 +12,10 @@
 route,title,logline,sample:false,source_note,protagonist:{name,goal,obstacle},core_claim,
 metaphor:{main,words,stands_for,sentence_ids,diagram_shots,mapping:[{from,to}],limit},
 sentences:[{id,role,text,terms,translates,numbers,meaning_for}],shots:[{id,sentence,footage,offset_sec,band,diagram,diagram_data,diagram_spec,kicker,title,explains,screen_text}]。
-硬性要求：正好10句，id为s1、s2……；role固定为s1–s2:hook、s3–s4:what、s5–s7:why、s8–s9:relate、s10:takeaway，不得调整顺序；每句去掉标点不超过18字；shots与句子数量相同并一一对应，shot.id为整数、shot.sentence为对应句子id字符串；主角名在口播至少出现2次且有开头问题和结尾回应；只用一个生活比喻，口播至少出现3次，至少2个shots用concept或compare图解画出；mapping至少2组且limit写明比喻失效边界。
+硬性要求：正好10句，id为s1、s2……；role固定为s1–s2:hook、s3–s4:what、s5–s7:why、s8–s9:relate、s10:takeaway，不得调整顺序；每句去掉标点不超过18字；shots与句子数量相同并一一对应，shot.id为整数、shot.sentence为对应句子id字符串；主角由编剧根据选题设定，不必固定叫小林；同一片中姓名与人设必须一致，主角名在口播至少出现2次且有开头问题和结尾回应；只用一个生活比喻，metaphor.main用2–4字短词，它的完整词必须逐字出现在至少3句口播text中，不能只出现同族词；至少2个shots用concept或compare图解画出；mapping至少2组且limit写明比喻失效边界。比喻不得改变新闻对象是企业、政府或个人的身份，不得把B端企业服务讲成面向家庭的理财服务。
 字段类型必须严格遵守：terms是字符串数组；translates是字符串，不是数组或解释句。terms最多登记3个真正影响理解的财经或政策专业术语，普通词组（如大湾区龙头）不要登记。某句首次出现术语时把术语原文放进terms；优先在本句或下一句的人话解释句里，把translates设为该术语原文，最迟不得超过后两句，例如terms:['企业财资中心']，下一句translates:'企业财资中心'。没有解释术语时translates为空字符串；每个terms登记项都必须有对应translates，输出前逐项核对。
-数字只能来自原文、推算或常识，source只能写原文/推算/常识，严禁示意数字。口播尽量避免日期、年份、条款编号等没有教学意义的数字。每个数字登记为{value:'1.9',unit:'%',source:'原文'}；非推算数字出现后两句内，必须有一句口播解释它对具体人的意义，且该句meaning_for数组包含完全相同的value字符串，例如meaning_for:['1.9']。meaning_for不是解释散文。推算必须给derivation，所在句带假如/约/不到等限定。没有历史区间不判高低，没有连跌不说又跌，不把恢复慢写成变少，不把相对指数写成价格。
-画面：只做2–4镜图解，其余镜头用真实素材。footage只能是office、port、diagram；真实素材offset_sec都为0且diagram为'none'、diagram_spec为空字符串；图解镜footage必须为'diagram'，diagram只能是concept或compare，band统一{tag:'office',offset_sec:0}。concept的diagram_data使用left,center,right,bottom及可选leftSub,centerSub,rightSub；compare使用left,right,relation,bottom。diagram_spec必须是逐秒动作描述的字符串，不能是对象或数组，并写出主比喻词。explains必须写画面如何讲这句话，不能只写装饰/氛围/背景；screen_text是字符串数组且不原样重复口播，kicker不超过14字，title不超过10字。
+数字只能来自原文、推算或常识，source只能写原文/推算/常识，严禁示意数字。口播禁止出现日期、年份、条款编号和“明年上半年”这类时间表达，直接删掉，不得登记成数字；numbers.value只能是阿拉伯数字字符串，不能是中文时间词。每个数字登记为{value:'1.9',unit:'%',source:'原文'}；非推算数字出现后两句内，必须有一句口播解释它对具体人的意义，且该句meaning_for数组包含完全相同的value字符串，例如meaning_for:['1.9']。meaning_for不是解释散文。推算必须给derivation，所在句带假如/约/不到等限定。没有历史区间不判高低，没有连跌不说又跌，不把恢复慢写成变少，不把相对指数写成价格。原文未提供的税种、比例、政策或跨境资金机制不得补写；why段只图解原文明确支持的因果链，信息不足就在limit中说明边界。
+画面：只做2–4镜图解，其余镜头用真实素材，why段至少1镜用concept或compare画出因果机制。footage只能是office、port、diagram；真实素材offset_sec都为0且diagram为'none'、diagram_spec为空字符串；图解镜footage必须为'diagram'，diagram只能是concept或compare，band统一{tag:'office',offset_sec:0}。explains只能描述当前主角、办公室、港口和通用图解中实际能出现的内容，不得要求真实新闻人物的肖像、特写或全景，不得虚构素材。concept的diagram_data使用left,center,right,bottom及可选leftSub,centerSub,rightSub；compare使用left,right,relation,bottom。diagram_spec必须是逐秒动作描述的字符串，不能是对象或数组，并写出主比喻词。explains必须写画面如何讲这句话，不能只写装饰/氛围/背景；screen_text是字符串数组且不原样重复口播，kicker不超过14字，title不超过10字。
 语言：像对大一学生说话，禁新闻腔、不是X而是Y、你以为X其实Y、不仅X更Y、真正的、让我们。`;
 
   function articleText(article) {
@@ -34,7 +34,7 @@ sentences:[{id,role,text,terms,translates,numbers,meaning_for}],shots:[{id,sente
     const response = await fetch(API + '/api/ai', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages, max_tokens: maxTokens || 3000, enable_thinking: false }),
+      body: JSON.stringify({ messages, max_tokens: maxTokens || 4000, enable_thinking: false, temperature: 0.2 }),
     });
     if (!response.ok) {
       const detail = await response.text();
@@ -152,15 +152,43 @@ sentences:[{id,role,text,terms,translates,numbers,meaning_for}],shots:[{id,sente
         { role: 'user', content: `${CONTRACT}\n\n修复合成稿，保留最好的句子和同一个主比喻。问题：${problem}\n原输出：${raw}\n\n${articleText(article)}` },
       ]);
     }
-    stage('定稿通过硬规则，进行最后独立复核');
-    const finalReview = parseJSON(await callAI([
-      { role: 'system', content: '你是最后一位独立评审，只输出 JSON。' },
-      { role: 'user', content: `复核这条稿是否能给项目组织方展示。输出{pass:true或false,total_score:0到35,issues:[],summary:'一句话'}，有事实错误、虚构数字、五段不全、比喻混乱就pass=false。稿件：${JSON.stringify(doc)}\n\n${articleText(article)}` },
-    ], 1200));
-    if (finalReview.pass !== true) {
-      throw new Error('最后独立复核未通过：' + (finalReview.issues || [finalReview.summary || '评审结果不明确']).join('；').slice(0, 600));
+    let finalReview;
+    for (let finalAttempt = 0; finalAttempt < 2; finalAttempt++) {
+      stage(finalAttempt === 0 ? '定稿通过硬规则，进行最后独立复核' : '定向修订通过硬规则，再次独立复核');
+      finalReview = parseJSON(await callAI([
+        { role: 'system', content: '你是最后一位独立评审，只输出 JSON。' },
+        { role: 'user', content: `复核这条稿是否能给项目组织方展示。输出{pass:true或false,total_score:0到35,issues:[],warnings:[],summary:'一句话'}。只有以下致命问题才pass=false：事实或数字虚构、要求不存在的真实人物素材、五段缺失、主体身份被实际讲错、核心结论会误导观众、why段一个因果机制图解都没有。why段至少一个图解并解释原文支持的因果即达标，不要求每镜都是图解。希望增加图解、视觉意象不完全统一、logline可更清楚、比喻映射可更精细等只放warnings，不能因此否决。不得要求原文未提供的税种、比例、跨境资金池或其他细节，信息不足应保留边界而非编造。核心事实准确、通俗且不误导时pass=true，即使仍有可选优化。稿件：${JSON.stringify(doc)}\n\n${articleText(article)}` },
+      ], 1200));
+      if (finalReview.pass === true) return { doc, report, review, finalReview };
+      const reviewIssues = Array.isArray(finalReview.issues) ? finalReview.issues : [finalReview.summary || '评审结果不明确'];
+      if (finalAttempt === 1) {
+        throw new Error('最后独立复核未通过：' + reviewIssues.join('；').slice(0, 600));
+      }
+      stage('按独立复核意见定向修订画面与比喻');
+      raw = await callAI([
+        { role: 'system', content: '你是主编，按独立评审意见做一次定向修订，只输出完整编剧 JSON。' },
+        { role: 'user', content: `${CONTRACT}\n\n保持原稿合格的事实与五段结构，只修复评审指出的问题，不得引入新事实。评审问题：${JSON.stringify(reviewIssues)}\n原稿：${JSON.stringify(doc)}\n\n${articleText(article)}` },
+      ]);
+      let valid = false;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          doc = parseJSON(raw);
+          report = await check(doc);
+          if (report.ok) { valid = true; break; }
+        } catch (error) {
+          report = null;
+        }
+        if (attempt === 2) break;
+        stage('复核修订稿按硬规则返修 ' + (attempt + 1) + '/2');
+        const problem = report ? JSON.stringify(issues(report)) : '输出不是合法 JSON';
+        raw = await callAI([
+          { role: 'system', content: '你是主编稿修复器，只输出修复后的完整 JSON。' },
+          { role: 'user', content: `${CONTRACT}\n\n修复复核修订稿，保持已解决的评审问题。硬规则问题：${problem}\n原输出：${raw}\n\n${articleText(article)}` },
+        ]);
+      }
+      if (!valid) throw new Error('复核修订稿两次返修后仍未通过硬规则');
     }
-    return { doc, report, review, finalReview };
+    throw new Error('最后独立复核没有给出明确结果');
   }
 
   window.CloudDirector = { health, generate, check };
