@@ -2,6 +2,10 @@
   'use strict';
 
   const API = 'https://newa-dgmehkviyy.cn-beijing.fcapp.run';
+  const LABELS = { 'qwen3.8-flash': 'Flash · 快速', 'qwen3.8-max': 'Max · 高质量', 'qwen3.7-plus': 'Plus · 备用' };
+  let availableModels = ['qwen3.8-flash'];
+  let selectedModel = 'qwen3.8-flash';
+  try { selectedModel = localStorage.getItem('studio-bailian-model') || selectedModel; } catch (error) {}
   const ROUTES = [
     ['A', '主角任务：小林遇到一个必须回答的问题，查证后结尾能回答。'],
     ['C', '数字从哪来：重点教观众读懂新闻里的指标或事实，不只播报。'],
@@ -27,6 +31,9 @@ sentences:[{id,role,text,terms,translates,numbers,meaning_for}],shots:[{id,sente
     if (!response.ok) throw new Error('云端健康检查失败 HTTP ' + response.status);
     const data = await response.json();
     if (!data.configured) throw new Error('云端模型尚未配置');
+    if (data.model_switch === true && Array.isArray(data.models) && data.models.length) availableModels = data.models;
+    else availableModels = [data.model || 'qwen3.8-flash'];
+    if (!availableModels.includes(selectedModel)) selectedModel = data.model || availableModels[0];
     return data;
   }
 
@@ -34,7 +41,7 @@ sentences:[{id,role,text,terms,translates,numbers,meaning_for}],shots:[{id,sente
     const response = await fetch(API + '/api/ai', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages, max_tokens: maxTokens || 4000, enable_thinking: false, temperature: 0.2 }),
+      body: JSON.stringify({ model: selectedModel, messages, max_tokens: maxTokens || 4000, enable_thinking: false, temperature: 0.2 }),
     });
     if (!response.ok) {
       const detail = await response.text();
@@ -191,5 +198,16 @@ sentences:[{id,role,text,terms,translates,numbers,meaning_for}],shots:[{id,sente
     throw new Error('最后独立复核没有给出明确结果');
   }
 
-  window.CloudDirector = { health, generate, check };
+  function setModel(id) {
+    if (!availableModels.includes(id)) throw new Error('这个模型尚未加入 FC 允许列表');
+    selectedModel = id;
+    try { localStorage.setItem('studio-bailian-model', id); } catch (error) {}
+  }
+
+  window.CloudDirector = {
+    health, generate, check, setModel,
+    models: () => availableModels.slice(),
+    getModel: () => selectedModel,
+    label: id => LABELS[id] || id,
+  };
 })();
