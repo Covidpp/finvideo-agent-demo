@@ -142,6 +142,10 @@ box-shadow:0 3px 8px rgba(0,0,0,.15),0 3px 1px rgba(0,0,0,.06);transition:transf
 .control-dock .transport{gap:var(--space-2)}
 .control-dock #shotLabel{max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .control-dock #styleLabel{flex:none}
+.model-row{display:flex;align-items:center;gap:var(--space-2);min-height:30px}
+.model-row select{height:30px;max-width:210px;border:.5px solid var(--separator);border-radius:8px;background:var(--field-bg);color:var(--text-primary);padding:0 var(--space-2);font:500 12px/1.2 var(--font-stack,inherit);outline:none}
+.model-row select:focus-visible{outline:3px solid var(--tint-primary);outline-offset:1px}
+.model-row select:disabled{opacity:.5}
 .news-view{display:none;flex:1;min-height:0;flex-direction:column;background:var(--bg-surface)}
 .news-view.open{display:flex}
 .assistant.news-mode .control-dock,.assistant.news-mode .ap-body,.assistant.news-mode .ap-foot{display:none}
@@ -331,6 +335,11 @@ opacity:0;transform:translate(-50%,-46%) scale(1.06);pointer-events:none;transit
           <span class="t-footnote dim">当前稿件</span>
           <div class="docseg" id="docSeg" role="tablist" aria-label="切换示例稿"></div>
           <button class="btn sm gray" id="newsBtn" aria-label="打开国际金融报实时选题">新闻选题</button>
+        </div>
+        <div class="model-row">
+          <span class="t-footnote dim">云模型</span>
+          <select id="modelSelect" aria-label="选择百炼模型"></select>
+          <span class="t-footnote dim">额度独立，可随时切换</span>
         </div>
         <div class="timeline">
           <div class="tl-body" id="tl">
@@ -749,7 +758,7 @@ $('#exportBtn').onclick = askExport;
 const panel = $('#panel'), fab = $('#fab'), pill = $('#fabPill'), thread = $('#thread'), input = $('#input'), sendBtn = $('#sendBtn'), statusEl = $('#asStatus');
 panel.classList.toggle('open', opened); fab.classList.toggle('hidden', opened);
 function setStatus(text, cls){ if (text === undefined){ text = busy ? '正在修改…' : confirmed ? '随时说，画面跟着改' : '脚本待你确认'; cls = busy ? 'busy' : ''; }
-  statusEl.textContent = text; statusEl.className = cls || ''; fab.classList.toggle('has-badge', !confirmed); }
+  statusEl.textContent = text; statusEl.className = cls || ''; fab.classList.toggle('has-badge', !confirmed); $('#modelSelect').disabled = busy; }
 function openPanel(){ opened = true; panel.classList.add('open'); fab.classList.add('hidden'); hidePill(); setStatus(); setTimeout(() => { if (!newsMode) input.focus(); }, 360); }
 function closePanel(){ opened = false; panel.classList.remove('open'); fab.classList.remove('hidden'); fab.focus(); }
 fab.onclick = openPanel; $('#minBtn').onclick = closePanel;
@@ -825,7 +834,7 @@ async function startCloudGeneration(){
   addMsg('me', '用这篇新闻生成：'+article.title); busy = true; setStatus(); sendBtn.disabled = true;
   const w = addWork('连接云端编剧');
   try{
-    await CloudDirector.health();
+    await CloudDirector.health(); renderModelOptions();
     const result = await CloudDirector.generate(article, label => setWork(w, label));
     DOCS.cloud = cloudDocToStudio(result.doc, article); CHIPSETS.cloud = CHIPSETS.e;
     if (!document.querySelector('#docSeg [data-doc="cloud"]')) addDocButton('cloud');
@@ -836,7 +845,11 @@ async function startCloudGeneration(){
   }finally{ busy = false; finish(); }
 }
 $('#useArticle').onclick = startCloudGeneration;
-CloudDirector.health().then(() => { $('#cloudTag').textContent = '云端编剧 · 已连接'; }).catch(() => { $('#cloudTag').textContent = '云端编剧 · 未连接'; });
+const modelSelect = $('#modelSelect');
+function renderModelOptions(){ modelSelect.innerHTML = CloudDirector.models().map(id => '<option value="'+esc(id)+'">'+esc(CloudDirector.label(id))+'</option>').join(''); modelSelect.value = CloudDirector.getModel(); }
+modelSelect.onchange = () => { try { CloudDirector.setModel(modelSelect.value); toast('下次云端生成使用：'+CloudDirector.label(CloudDirector.getModel())); } catch(e){ modelSelect.value = CloudDirector.getModel(); toast(e.message); } };
+renderModelOptions();
+CloudDirector.health().then(() => { renderModelOptions(); $('#cloudTag').textContent = '云端编剧 · 已连接'; }).catch(() => { $('#cloudTag').textContent = '云端编剧 · 未连接'; });
 function setFabBusy(p){ fab.classList.toggle('busy', p !== null); fab.style.setProperty('--p', p === null ? 0 : p); }
 let toastTimer = null; function toast(t){ const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2600); }
 function scrollEnd(){ thread.scrollTop = thread.scrollHeight; }
