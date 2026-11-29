@@ -482,6 +482,16 @@ function note(s, x, y, size, align, base){ if (!AUDIT || c2.globalAlpha < .05) r
   const y0 = base === 'middle' ? y-size*.5 : y-size*.86, y1 = base === 'middle' ? y+size*.5 : y+size*.16, m = c2.getTransform(), k = cv.width/W, a = m.a/k, d = m.d/k, e = m.e/k, f = m.f/k;   // 局部坐标 → 1080×1920 画布坐标
   BOXES.push({s, x0: x0*a+e, x1: (x0+w)*a+e, y0: y0*d+f, y1: y1*d+f}); }
 function txt(s, x, y, size, wt, color, align, base, num){ setFont(size, wt, num); c2.fillStyle = color; c2.textAlign = align || 'left'; c2.textBaseline = base || 'alphabetic'; c2.fillText(s, x, y); note(s, x, y, size, c2.textAlign, c2.textBaseline); }
+function fitLines(s, maxW, preferred, maxLines, wt){ const text = String(s || ''), weight = wt || 800;
+  for (let size = preferred; size >= 30; size -= 2){ const lines = [''];
+    for (const ch of text){ const i = lines.length - 1;
+      if (lines[i] && textW(lines[i] + ch, size, weight) > maxW){ let cut = -1;
+        for (let k = lines[i].length - 1; k >= 4; k--) if (PSET.has(lines[i][k])){ cut = k + 1; break; }
+        if (cut > 0){ const rest = lines[i].slice(cut); lines[i] = lines[i].slice(0, cut); lines.push(rest + ch); } else lines.push(ch);
+      } else lines[i] += ch; }
+    if (lines.length <= maxLines) return {lines, size}; }
+  const chars = [...text], per = Math.ceil(chars.length / maxLines), lines = []; for (let i = 0; i < chars.length; i += per) lines.push(chars.slice(i, i + per).join(''));
+  let size = 30; while (size > 16 && lines.some(line => textW(line, size, weight) > maxW)) size -= 2; return {lines, size}; }
 function mk(seed){ return function(){ seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const PROC = {city:['#0B1026','#3A2566'], dawn:['#F97316','#FDE68A'], space:['#03040A','#0B3D91'], crane:['#232830','#48515C'], ship:['#1D4269','#A9CDE8'], port:['#0E2233','#4A829E'], office:['#0B1220','#334A6B']};
 const SKY = {};
@@ -603,7 +613,9 @@ function drawCard(sh, lt){ const cd = sh.card, p = ease(clamp((lt-.15)/.45,0,1))
   const x = CARD.x, w = CARD.w, n = cd.type === 'bar' ? cd.bars.length : 0, base = cd.type === 'kpi' ? kpiLayout(cd).h : n ? 0 : GH[cd.type].h, pl = placeCard(sh, cd.type, base, n), y = pl.y, h = pl.h;
   c2.save(); c2.globalAlpha = p; cardBase(y, h, p, pl.sc);
   if (cd.type === 'title'){ rr(x+52,y+56,262,62,31); c2.fillStyle = '#0071E3'; c2.fill(); txt('财经速览', x+183, y+87, 34, 600, '#fff', 'center', 'middle');
-    txt(cd.title, x+52, y+258, 112, 800, INK.text); txt(cd.sub, x+52, y+352, 46, 600, INK.sub); }
+    const tf = fitLines(cd.title, w-104, 100, 2, 800), ty = tf.lines.length > 1 ? y+220 : y+258;
+    tf.lines.forEach((line,i) => txt(line, x+52, ty+i*(tf.size+10), tf.size, 800, INK.text));
+    txt(cd.sub, x+52, y+(tf.lines.length > 1 ? 390 : 352), 46, 600, INK.sub); }
   else if (cd.type === 'kpi'){ drawKpi(cd, lt, y); }
   else if (cd.type === 'bar'){ drawBars(cd, lt, y, pl.rowH); }
   else if (cd.type === 'quote'){ txt(cd.label, x+52, y+88, 34, 600, INK.faint); wrapText(cd.text, 10).forEach((l,i) => txt(l, x+52, y+196+i*94, 72, 800, INK.text)); }
@@ -615,8 +627,10 @@ function drawCard(sh, lt){ const cd = sh.card, p = ease(clamp((lt-.15)/.45,0,1))
       c2.restore(); }); }
   else { c2.fillStyle = GOLD; c2.beginPath(); c2.arc(W/2,y+190,70,0,7); c2.fill();
     c2.strokeStyle = '#fff'; c2.lineWidth = 9; c2.lineCap = 'round'; c2.beginPath(); c2.arc(W/2,y+176,30,Math.PI*.75,Math.PI*2.25); c2.moveTo(W/2-14,y+214); c2.lineTo(W/2+14,y+214); c2.stroke(); c2.lineCap = 'butt';
-    txt(cd.title, W/2, y+384, 84, 800, INK.text, 'center', 'middle'); txt(cd.sub, W/2, y+474, 46, 600, INK.sub, 'center', 'middle');
-    txt('来源：'+doc.source, W/2, y+h-58, 30, 500, INK.faint, 'center', 'middle'); }
+    txt(cd.title, W/2, y+384, 84, 800, INK.text, 'center', 'middle');
+    const sf = fitLines(cd.sub, w-104, 46, 3, 600);
+    sf.lines.forEach((line,i) => txt(line, W/2, y+460+i*(sf.size+14), sf.size, 600, INK.sub, 'center', 'middle'));
+    txt('来源：'+doc.source, W/2, y+h-36, 30, 500, INK.faint, 'center', 'middle'); }
   c2.restore(); }
 /* 字幕断行：先按标点切句，再按实测宽度装行；数字连同单位是一个整体，绝不在小数点处被切开 */
 const NUMTK = /^(\d[\d,.:]*%?\s*(?:个百分点|亿美元|万元|亿元|美元|元|点|倍|年|月|日|天|个|人|家|次)?)/;
