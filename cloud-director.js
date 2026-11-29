@@ -12,8 +12,8 @@
 route,title,logline,sample:false,source_note,protagonist:{name,goal,obstacle},core_claim,
 metaphor:{main,words,stands_for,sentence_ids,diagram_shots,mapping:[{from,to}],limit},
 sentences:[{id,role,text,terms,translates,numbers,meaning_for}],shots:[{id,sentence,footage,offset_sec,band,diagram,diagram_data,diagram_spec,kicker,title,explains,screen_text}]。
-硬性要求：正好10句，id为s1、s2……；role严格按hook→what→why→relate→takeaway，五类都要有，最后是takeaway；每句去掉标点不超过18字；shots与句子数量相同并一一对应，shot.id为整数、shot.sentence为对应句子id字符串；主角名在口播至少出现2次且有开头问题和结尾回应；只用一个生活比喻，口播至少出现3次，至少2个shots用concept或compare图解画出；mapping至少2组且limit写明比喻失效边界。
-字段类型必须严格遵守：terms是字符串数组；translates是字符串，不是数组或解释句。某句首次出现术语时把术语原文放进terms；在本句或之后两句的人话解释句里，把translates设为该术语原文，例如terms:['企业财资中心']，下一句translates:'企业财资中心'。没有解释术语时translates为空字符串。
+硬性要求：正好10句，id为s1、s2……；role固定为s1–s2:hook、s3–s4:what、s5–s7:why、s8–s9:relate、s10:takeaway，不得调整顺序；每句去掉标点不超过18字；shots与句子数量相同并一一对应，shot.id为整数、shot.sentence为对应句子id字符串；主角名在口播至少出现2次且有开头问题和结尾回应；只用一个生活比喻，口播至少出现3次，至少2个shots用concept或compare图解画出；mapping至少2组且limit写明比喻失效边界。
+字段类型必须严格遵守：terms是字符串数组；translates是字符串，不是数组或解释句。terms最多登记3个真正影响理解的财经或政策专业术语，普通词组（如大湾区龙头）不要登记。某句首次出现术语时把术语原文放进terms；优先在本句或下一句的人话解释句里，把translates设为该术语原文，最迟不得超过后两句，例如terms:['企业财资中心']，下一句translates:'企业财资中心'。没有解释术语时translates为空字符串；每个terms登记项都必须有对应translates，输出前逐项核对。
 数字只能来自原文、推算或常识，source只能写原文/推算/常识，严禁示意数字。口播尽量避免日期、年份、条款编号等没有教学意义的数字。每个数字登记为{value:'1.9',unit:'%',source:'原文'}；非推算数字出现后两句内，必须有一句口播解释它对具体人的意义，且该句meaning_for数组包含完全相同的value字符串，例如meaning_for:['1.9']。meaning_for不是解释散文。推算必须给derivation，所在句带假如/约/不到等限定。没有历史区间不判高低，没有连跌不说又跌，不把恢复慢写成变少，不把相对指数写成价格。
 画面：只做2–4镜图解，其余镜头用真实素材。footage只能是office、port、diagram；真实素材offset_sec都为0且diagram为'none'、diagram_spec为空字符串；图解镜footage必须为'diagram'，diagram只能是concept或compare，band统一{tag:'office',offset_sec:0}。concept的diagram_data使用left,center,right,bottom及可选leftSub,centerSub,rightSub；compare使用left,right,relation,bottom。diagram_spec必须是逐秒动作描述的字符串，不能是对象或数组，并写出主比喻词。explains必须写画面如何讲这句话，不能只写装饰/氛围/背景；screen_text是字符串数组且不原样重复口播，kicker不超过14字，title不超过10字。
 语言：像对大一学生说话，禁新闻腔、不是X而是Y、你以为X其实Y、不仅X更Y、真正的、让我们。`;
