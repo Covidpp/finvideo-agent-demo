@@ -2,7 +2,18 @@
   'use strict';
 
   const API = 'https://newa-dgmehkviyy.cn-beijing.fcapp.run';
-  const LABELS = { 'qwen3.8-flash': 'Flash · 快速', 'qwen3.8-max': 'Max · 高质量', 'qwen3.7-plus': 'Plus · 备用' };
+  const LABELS = {
+    'qwen3.8-flash': 'Flash · 快速',
+    'qwen3.8-max': 'Max · 高质量',
+    'qwen3.7-plus': 'Plus · 备用',
+    'qwen4-max': 'Qwen4 Max · 免费高质量',
+    'kimi-k3.1-pro': 'Kimi K3.1 Pro · 免费深度',
+    'deepseek-v4.1-flash': 'DeepSeek V4.1 · 免费',
+    'qwen3.8-max-0902': 'Qwen3.8 Max 0902 · 付费',
+    'deepseek-v4.1-flash-1017': 'DeepSeek V4.1 1017 · 付费',
+    'qwen3.8-omni-flash': 'Qwen3.8 Omni · 付费',
+  };
+  const DEFAULT_MAX_TOKENS = { 'kimi-k3.1-pro': 8000 };
   let availableModels = ['qwen3.8-flash'];
   let selectedModel = 'qwen3.8-flash';
   try { selectedModel = localStorage.getItem('studio-bailian-model') || selectedModel; } catch (error) {}
@@ -41,7 +52,7 @@ sentences:[{id,role,text,terms,translates,numbers,meaning_for}],shots:[{id,sente
     const response = await fetch(API + '/api/ai', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: selectedModel, messages, max_tokens: maxTokens || 4000, enable_thinking: false, temperature: 0.2 }),
+      body: JSON.stringify({ model: selectedModel, messages, max_tokens: maxTokens || DEFAULT_MAX_TOKENS[selectedModel] || 4000, enable_thinking: false, temperature: 0.2 }),
     });
     if (!response.ok) {
       const detail = await response.text();
